@@ -112,17 +112,19 @@ var EventDispatcher = /*#__PURE__*/function () {
   }, {
     key: "removeListener",
     value: function removeListener(eventName, callback, context) {
-      var _this4 = this;
-      if (this.hasListener(eventName, callback, context)) {
-        if ((0, _is.isUndefined)(callback)) {
-          _classPrivateFieldGet(_listeners, this)[eventName].splice(0);
-        } else {
-          (0, _traversal.each)(_classPrivateFieldGet(_listeners, this)[eventName], function (i) {
-            _classPrivateFieldGet(_listeners, _this4)[eventName].splice(i, 1);
-            delete _classPrivateFieldGet(_listeners, _this4)[eventName];
-            return false; // break
-          });
-        }
+      var listeners = _classPrivateFieldGet(_listeners, this)[eventName];
+      if (!listeners) {
+        return this;
+      }
+      if ((0, _is.isUndefined)(callback)) {
+        delete _classPrivateFieldGet(_listeners, this)[eventName];
+        return this;
+      }
+      _classPrivateFieldGet(_listeners, this)[eventName] = listeners.filter(function (listener) {
+        return listener.callback !== callback || listener.context !== context;
+      });
+      if (_classPrivateFieldGet(_listeners, this)[eventName].length === 0) {
+        delete _classPrivateFieldGet(_listeners, this)[eventName];
       }
       return this;
     }

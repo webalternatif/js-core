@@ -83,16 +83,23 @@ class EventDispatcher {
     }
 
     removeListener(eventName, callback, context) {
-        if (this.hasListener(eventName, callback, context)) {
-            if (isUndefined(callback)) {
-                this.#listeners[eventName].splice(0)
-            } else {
-                each(this.#listeners[eventName], (i) => {
-                    this.#listeners[eventName].splice(i, 1)
-                    delete this.#listeners[eventName]
-                    return false // break
-                })
-            }
+        const listeners = this.#listeners[eventName]
+
+        if (!listeners) {
+            return this
+        }
+
+        if (isUndefined(callback)) {
+            delete this.#listeners[eventName]
+            return this
+        }
+
+        this.#listeners[eventName] = listeners.filter(
+            (listener) => listener.callback !== callback || listener.context !== context,
+        )
+
+        if (this.#listeners[eventName].length === 0) {
+            delete this.#listeners[eventName]
         }
 
         return this
