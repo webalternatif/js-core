@@ -6,6 +6,11 @@ import dom from './dom.js'
 
 const LISTENERS = new Map()
 const CUSTOM_EVENTS = ['longtap', 'dbltap']
+const LONGTAP_DEFAULTS = {
+    delay: 800,
+    moveTolerance: 40,
+}
+const LONGTAP_BINDING = Symbol('longtapBinding')
 const ENABLED_EVENTS = new Set()
 
 let teardownLongTap = null
@@ -21,60 +26,108 @@ const supplyEvent = function (event) {
 }
 
 const enableLongTap = function () {
-    const LONGPRESS_DELAY = 800
-    const MOVE_TOLERANCE = 40
+    const pending = new Set()
 
-    let timer = null
-    let startX = 0
-    let startY = 0
-    let target = null
+    const cancel = (entry) => {
+        clearTimeout(entry.timer)
+        pending.delete(entry)
+    }
 
     const start = (ev) => {
-        clearTimeout(timer)
-
-        target = ev.target
+        if (!ev.isPrimary || ev.button !== 0) return
 
         const pos = Mouse.getViewportPosition(ev)
-        startX = pos.x
-        startY = pos.y
 
-        timer = setTimeout(() => {
-            target.dispatchEvent(
-                new CustomEvent('longtap', {
-                    bubbles: true,
-                    cancelable: true,
-                    detail: { originalEvent: ev },
-                }),
-            )
+        for (const el of ev.composedPath()) {
+            const bindings = LISTENERS.get(el)
 
-            timer = null
-        }, LONGPRESS_DELAY)
+            if (!bindings) continue
+
+            const tree = buildTree(ev.target, el)
+
+            for (const bind of bindings) {
+                if (bind.event !== 'longtap') continue
+
+                const config = {
+                    ...LONGTAP_DEFAULTS,
+                    ...bind.options?.longtap,
+                }
+
+                for (const node of tree) {
+                    if (bind.selector) {
+                        if (!node.matches?.(bind.selector)) continue
+                    } else if (node !== el) {
+                        continue
+                    }
+
+                    const entry = {
+                        pointerId: ev.pointerId,
+                        startX: pos.x,
+                        startY: pos.y,
+                        moveTolerance: config.moveTolerance,
+                        timer: null,
+                    }
+
+                    entry.timer = setTimeout(() => {
+                        pending.delete(entry)
+
+                        if (!LISTENERS.get(el)?.includes(bind)) return
+
+                        ev.target.dispatchEvent(
+                            new CustomEvent('longtap', {
+                                bubbles: true,
+                                cancelable: true,
+                                detail: {
+                                    originalEvent: ev,
+                                    [LONGTAP_BINDING]: { bind, node },
+                                },
+                            }),
+                        )
+                    }, config.delay)
+
+                    pending.add(entry)
+                }
+            }
+        }
     }
 
     const move = (ev) => {
         const pos = Mouse.getViewportPosition(ev)
 
-        if (Math.hypot(pos.x - startX, pos.y - startY) > MOVE_TOLERANCE) {
-            clearTimeout(timer)
-            timer = null
+        for (const entry of pending) {
+            if (entry.pointerId !== ev.pointerId) continue
+
+            const distance = Math.hypot(pos.x - entry.startX, pos.y - entry.startY)
+
+            if (distance > entry.moveTolerance) {
+                cancel(entry)
+            }
         }
     }
 
-    const end = () => {
-        clearTimeout(timer)
-        timer = null
+    const end = (ev) => {
+        for (const entry of pending) {
+            if (entry.pointerId === ev.pointerId) {
+                cancel(entry)
+            }
+        }
     }
 
-    document.addEventListener('pointerdown', start, { passive: true })
-    document.addEventListener('pointermove', move, { passive: true })
-    document.addEventListener('pointerup', end)
-    document.addEventListener('pointercancel', end)
+    document.addEventListener('pointerdown', start, true)
+    document.addEventListener('pointermove', move, true)
+    document.addEventListener('pointerup', end, true)
+    document.addEventListener('pointercancel', end, true)
 
     teardownLongTap = () => {
-        document.removeEventListener('pointerdown', start, { passive: true })
-        document.removeEventListener('pointermove', move, { passive: true })
-        document.removeEventListener('pointerup', end)
-        document.removeEventListener('pointercancel', end)
+        for (const entry of pending) {
+            cancel(entry)
+        }
+
+        document.removeEventListener('pointerdown', start, true)
+        document.removeEventListener('pointermove', move, true)
+        document.removeEventListener('pointerup', end, true)
+        document.removeEventListener('pointercancel', end, true)
+
         teardownLongTap = null
     }
 }
@@ -218,6 +271,13 @@ export function on(el, events, selector, handler, options) {
 
                 for (const bind of binds) {
                     if (bind.event !== ev.type) continue
+
+                    const destination = ev.detail?.[LONGTAP_BINDING]
+
+                    if (destination) {
+                        if (destination.bind !== bind) continue
+                        if (destination.node !== node) continue
+                    }
 
                     if (bind.selector) {
                         if (!node.matches(bind.selector)) continue

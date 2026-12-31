@@ -5,7 +5,18 @@ import * as is from '../src/is.js'
 import { isDocument, isDomElement, isWindow } from '../src/is.js'
 
 function dispatchTouch(el, type) {
-    el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
+    const ev = new Event(type, {
+        bubbles: true,
+        cancelable: true,
+    })
+
+    Object.assign(ev, {
+        isPrimary: true,
+        button: 0,
+        pointerId: 1,
+    })
+
+    el.dispatchEvent(ev)
 }
 
 describe('dom methods', () => {
@@ -91,6 +102,8 @@ describe('dom manipulation', () => {
 
     afterEach(() => {
         __resetCustomEventsForTests()
+
+        jest.restoreAllMocks()
         jest.useRealTimers()
 
         document.body.innerHTML = ''
